@@ -203,8 +203,12 @@ const TRAVELERS=[
  {name:"闻笙",place:"旋转楼梯 · 舞者",color:0x8a4a1f,css:"#8a4a1f",emoji:"🌀",acc:"👣",mel:[2,3,4,3,2,2],story:"霍格沃茨有一百四十二级楼梯，有的周五会去往不同的地方，有的藏着一级消失的台阶。她在旋转楼梯上跳了九年，终于跳到了这趟车。",line:"这级台阶是假的——跳过去！后面就唱得到尾音了。",prop:"wand"},
  {name:"陆遥",place:"第九个地方 · 远行者",color:0x4a2c6d,css:"#4a2c6d",emoji:"🧭",acc:"🌙",mel:[1,3,4,2,1,0],story:"他们来自九个不同的地方。陆遥是最后一个到的。他带着一首口口相传、却从没人完整唱过的歌，走了很远很远。",line:"我数了数，这趟车上正好九个人。——你也带了歌吗？",prop:"compass"},
 ];
-let S={foundWall:0,met:{},heard:{},score:0,best:+localStorage.getItem('p943best3dv2')||0,sound:true,ach:new Set(JSON.parse(localStorage.getItem('p943ach3dv2')||'[]'))};
-function save(){localStorage.setItem('p943best3dv2',S.best);localStorage.setItem('p943ach3dv2',JSON.stringify([...S.ach]))}
+const MAX_SCORE=9000;
+function clampScore(v){return Math.max(0,Math.min(MAX_SCORE,Math.round(Number(v)||0)))}
+let _storedBest=+localStorage.getItem('p943best3dv2')||0;
+if(_storedBest>MAX_SCORE){_storedBest=MAX_SCORE;localStorage.setItem('p943best3dv2',String(MAX_SCORE))}
+let S={foundWall:0,met:{},heard:{},score:0,best:clampScore(_storedBest),sound:true,ach:new Set(JSON.parse(localStorage.getItem('p943ach3dv2')||'[]'))};
+function save(){S.best=clampScore(S.best);localStorage.setItem('p943best3dv2',S.best);localStorage.setItem('p943ach3dv2',JSON.stringify([...S.ach]))}
 function unlockAch(n){if(!S.ach.has(n)){S.ach.add(n);save();toast('🏆 成就解锁：'+n);renderAch()}}
 function renderAch(){$('achList').textContent=S.ach.size?[...S.ach].join(' · '):'—';$('chipBest').textContent='最佳共鸣：'+(S.best?S.best+' 分':'—')}
 let toastT;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),3400)}
@@ -1799,13 +1803,18 @@ function showTrainBar(){
 }
 $('btnGrand').onclick=()=>{audio();startPlay(TRAVELERS.map((_,i)=>i),true)};
 $('btnWin').onclick=()=>cycleWindow();
-$('btnBackPlat').onclick=()=>{closeDialog();playState.active=false;playState.locked=true;$('bellPanel').classList.add('hidden');transitionTo('plat',()=>{showGroup('plat');flyTo(new THREE.Vector3(0,4.8,15.5),new THREE.Vector3(0,2.8,-1));yaw=0;pitch=0;dist=fitDist(15.5);setHud('🚂 九又四分之三站台','点击旅人继续对话。',true);updatePlatBar()})};
+$('btnBackPlat').onclick=()=>{closeDialog();endPlayRun();S.score=0;$('bellPanel').classList.add('hidden');transitionTo('plat',()=>{showGroup('plat');flyTo(new THREE.Vector3(0,4.8,15.5),new THREE.Vector3(0,2.8,-1));yaw=0;pitch=0;dist=fitDist(15.5);setHud('🚂 九又四分之三站台','点击旅人继续对话。',true);updatePlatBar()})};
 const WIN_CAPS=['窗外：熟悉的校园…墙上的画像似乎转动了目光。','窗外：陌生的街道…车窗上浮现出陌生的字迹。','窗外：一片浓雾。雾里有人在哼歌，和你哼的是同一句。','窗外：古老的建筑群，旋转楼梯在塔楼间缓缓移位。','窗外：星空。挂钟在车厢里轻轻晃：9:43。'];
 let winIdx=0;
 function cycleWindow(){winIdx=(winIdx+1)%WIN_CAPS.length;toast('🪟 '+WIN_CAPS[winIdx]);bell(2+winIdx%3,0,.25);if(winIdx===4)unlockAch('望向窗外的人')}
 
 /* ================= PLAY ================= */
-let playState={active:false,queue:[],qi:0,seq:[],pos:0,grand:false,stage:0,roundScore:0,locked:true,events:[],runId:null};
+let playState={active:false,queue:[],qi:0,seq:[],pos:0,grand:false,stage:0,roundScore:0,locked:true,events:[],runId:null,token:0,timers:new Set()};
+let _playToken=0;
+function newRunId(){try{return crypto.randomUUID?crypto.randomUUID():'run-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}catch(e){return 'run-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}}
+function schedulePlay(fn,ms,token){const id=setTimeout(()=>{playState.timers.delete(id);if(!playState.active||playState.token!==token)return;fn()},ms);playState.timers.add(id);return id}
+function cancelPlayTimers(){for(const id of playState.timers)clearTimeout(id);playState.timers.clear()}
+function endPlayRun(){cancelPlayTimers();_playToken++;playState.active=false;playState.locked=true;playState.roundScore=0;playState.runId=null;playState.events=[]}
 function buildBells(){
  const c=$('bells');c.innerHTML='';
  const cols=["#f5d76e","#a8d8ea","#f8a5c2","#b5e7a8","#d9b8f0"];
@@ -1817,14 +1826,16 @@ function buildBells(){
  });
 }
 function startPlay(queue,grand){
- playState={active:true,queue,qi:0,grand,stage:0,roundScore:0,locked:true,events:[],runId:null};
+ endPlayRun();S.score=0;
+ playState={active:true,queue,qi:0,grand,stage:0,roundScore:0,locked:true,events:[],runId:newRunId(),token:++_playToken,timers:new Set()};
+ const token=playState.token;
  if(grand)startOnlineRun();
  closeDialog();$('bottomBar').classList.add('hidden');
  const _wasInterior=interiorGroup.visible;
  if(!_wasInterior){transitionTo('interior',()=>{showGroup('interior');flyTo(new THREE.Vector3(0,2.8,3.9),new THREE.Vector3(0,2.2,-1.2));yaw=0;pitch=0;dist=fitDist(7)})}
  $('freeRow').classList.add('hidden');$('playRow').classList.remove('hidden');$('bellHint').classList.add('hidden');
  $('bellPanel').classList.remove('hidden');layoutBottom();
- if(_wasInterior)nextRound();else setTimeout(()=>{if(playState.active)nextRound()},1050);
+ if(_wasInterior)nextRound();else schedulePlay(()=>nextRound(),1050,token);
 }
 function nextRound(){
  if(!playState.active)return;
@@ -1835,10 +1846,11 @@ function nextRound(){
  $('bellInfo').innerHTML=`${label} <b style="color:#ffe9b0">${playState.qi+1} / 9</b> · ${t.emoji} <b>${t.name}</b><br><span id="playMsg">🔊 听Ta唱…</span>　共鸣度 <b id="playScore">${S.score}</b>`;
  $('seqDots').innerHTML=mel.map(()=>'<div class="sdot"></div>').join('');
  const ms=chime(mel,playState.grand?.5:.42,i=>{const d=document.querySelectorAll('.sdot')[i];if(d)d.classList.add('play')});
- setTimeout(()=>{document.querySelectorAll('.sdot').forEach(d=>d.classList.remove('play'));if(playState.active){playState.locked=false;const m=$('playMsg');if(m)m.textContent='👆 跟着敲回去：点发光的钟（按数字键 1·2·3·5·6）'}},ms+260);
+ schedulePlay(()=>{document.querySelectorAll('.sdot').forEach(d=>d.classList.remove('play'));if(playState.active){playState.locked=false;const m=$('playMsg');if(m)m.textContent='👆 跟着敲回去：点发光的钟（按数字键 1·2·3·5·6）'}},ms+260,playState.token);
 }
 function handleNote(n){
  if(!playState.active||playState.locked)return;
+ const token=playState.token;
  if(playState.grand)playState.events.push({note:n,t:Date.now()});
  const expect=playState.seq[playState.pos];const dots=document.querySelectorAll('.sdot');
  if(n===expect){
@@ -1847,41 +1859,43 @@ function handleNote(n){
   const m=$('playMsg');if(m)m.textContent=playState.pos>=playState.seq.length?'✓ 唱对了！':'好，就是这个声音…继续';
  }else{
   playState.roundScore=Math.max(0,playState.roundScore-40);
-  const _mp=playState.pos;if(dots[_mp]){dots[_mp].classList.add('miss');setTimeout(()=>{const dd=document.querySelectorAll('.sdot')[_mp];if(dd)dd.classList.remove('miss')},340)}
+  const _mp=playState.pos;if(dots[_mp]){dots[_mp].classList.add('miss');schedulePlay(()=>{const dd=document.querySelectorAll('.sdot')[_mp];if(dd)dd.classList.remove('miss')},340,token)}
   const m=$('playMsg');if(m)m.textContent=`差一点——是第 ${playState.pos+1} 个音，听听金色的钟…`;
  }
- const sc=$('playScore');if(sc)sc.textContent=S.score+playState.roundScore;
+ const sc=$('playScore');if(sc)sc.textContent=Math.min(MAX_SCORE,S.score+playState.roundScore);
  if(playState.pos>=playState.seq.length)roundDone();
 }
 function roundDone(){
  if(!playState.active)return;
- playState.locked=true;S.score+=playState.roundScore;playState.roundScore=0;
+ const token=playState.token;
+ playState.locked=true;S.score=clampScore(S.score+playState.roundScore);playState.roundScore=0;
  const t=TRAVELERS[playState.queue[playState.qi]];
  chime([0,2,4,5],.11);toast(`♪ ${t.name} 的尾音接上了！`);
  if(playState.grand){
   playState.qi++;
-  if(playState.qi<9){setTimeout(nextRound,1050);return}
+  if(playState.qi<9){schedulePlay(()=>nextRound(),1050,token);return}
   playState.grand=false;playState.stage=1;playState.qi=0;playState.queue=TRAVELERS.map((_,i)=>i);
-  toast('🎤 第一轮入场完成！接着唱完整版…');setTimeout(nextRound,1250);return;
+  toast('🎤 第一轮入场完成！接着唱完整版…');schedulePlay(()=>nextRound(),1250,token);return;
  }
  if(playState.stage===1){
   playState.qi++;
-  if(playState.qi<9){setTimeout(nextRound,950);return}
+  if(playState.qi<9){schedulePlay(()=>nextRound(),950,token);return}
   playState.stage=0;finishPlay();return;
  }
  finishPlay();
 }
 function finishPlay(){
+ playState.locked=true;const token=playState.token;const queueLen=playState.queue.length;const hasEvents=playState.events.length>0;
  playState.active=false;
- if(playState.queue.length>=9&&playState.events.length)submitOnlineScore();
- if(S.score>S.best){S.best=S.score;save()}
+ if(queueLen>=9&&hasEvents)submitOnlineScore();
+ S.score=clampScore(S.score);if(S.score>S.best){S.best=S.score;save()}
  renderAch();
- if(playState.queue.length>=9){showFinale()}
- else{showTrainBar();$('bellInfo').innerHTML=`♪ 练习完成 · 共鸣度 ${S.score}`;toast('♪ 练习完成！回到车厢。')}
+ if(queueLen>=9){showFinale()}
+ else{schedulePlay(()=>showTrainBar(),0,token);$('bellInfo').innerHTML=`♪ 练习完成 · 共鸣度 ${S.score}`;toast('♪ 练习完成！回到车厢。')}
 }
-$('btnReplay').onclick=()=>{if(!playState.active)return;playState.locked=true;const ms=chime(playState.seq,.42,i=>{const d=document.querySelectorAll('.sdot')[i];if(d)d.classList.add('play')});setTimeout(()=>{if(!playState.active)return;document.querySelectorAll('.sdot').forEach(d=>d.classList.remove('play'));playState.locked=false},ms+250)};
-$('btnSkipRound').onclick=()=>{if(!playState.active)return;playState.runId=null;toast('⏭ 本局已跳过，不计入实时榜（正常玩完才上榜）');playState.roundScore=0;roundDone()};
-$('btnQuitPlay').onclick=()=>{playState.active=false;playState.locked=true;showTrainBar()};
+$('btnReplay').onclick=()=>{if(!playState.active||playState.locked)return;const token=playState.token;playState.locked=true;const ms=chime(playState.seq,.42,i=>{const d=document.querySelectorAll('.sdot')[i];if(d)d.classList.add('play')});schedulePlay(()=>{if(!playState.active||playState.token!==token)return;document.querySelectorAll('.sdot').forEach(d=>d.classList.remove('play'));playState.locked=false},ms+250,token)};
+$('btnSkipRound').onclick=()=>{if(!playState.active||playState.locked)return;const token=playState.token;playState.runId=null;toast('⏭ 本局已跳过，不计入实时榜（正常玩完才上榜）');playState.roundScore=0;playState.locked=false;roundDone()};
+$('btnQuitPlay').onclick=()=>{endPlayRun();S.score=0;$('bellInfo').innerHTML='🎼 本局已返回 · 共鸣度已清零';showTrainBar()};
 document.addEventListener('keydown',e=>{
  const map={'1':0,'2':1,'3':2,'5':3,'6':4}; // 宫1 商2 角3 徵5 羽6
  if(e.key in map){const n=map[e.key];audio();bell(n,0,.5);document.querySelectorAll('.bell').forEach(b=>{if(+b.dataset.note===n){b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),300)}});if(playState.active)handleNote(n)}
@@ -1933,7 +1947,7 @@ $('btnTicketPng').onclick=()=>{
  const a=document.createElement('a');a.download='platform-9-34-ticket-3d.png';a.href=cv.toDataURL('image/png');a.click();
  toast('🎫 车票已保存！');
 };
-$('btnRestart').onclick=()=>{location.reload()};
+$('btnRestart').onclick=()=>{endPlayRun();S.score=0;try{localStorage.removeItem('p943best3dv2')}catch(e){}location.reload()};
 /* ================= LEADERBOARD ================= */
 function escHtml(x){return String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function getPlayerName(){return (localStorage.getItem('p943name')||'').trim()||'无名旅人'}
@@ -1954,15 +1968,15 @@ function scoreFromEvents(ev){
  let score=0,si=0,pos=0,round=0;
  for(const e of ev){if(si>=seqs.length)break;const n=e&&e.note;if(!Number.isInteger(n)||n<0||n>4)continue;
   if(n===seqs[si][pos]){round+=100;pos++}else round=Math.max(0,round-40);
-  if(pos>=seqs[si].length){score+=round;round=0;pos=0;si++}}
- return score;
+  if(pos>=seqs[si].length){score=clampScore(score+round);round=0;pos=0;si++}}
+ return clampScore(score);
 }
-async function startOnlineRun(){}
+async function startOnlineRun(){/* runId is created synchronously in startPlay() */}
 async function submitOnlineScore(){
  if(!onlineReady()||!playState.runId)return;
  const runId=playState.runId;playState.runId=null;
  try{
-  const serverScore=scoreFromEvents(playState.events);
+  const serverScore=clampScore(scoreFromEvents(playState.events));
   const pid=getPlayerId(),name=getPlayerName();
   const fresh=await apiFetch('/rest/v1/scores?select=best&player_id=eq.'+encodeURIComponent(pid)+'&run_id=eq.'+encodeURIComponent(runId));
   if(fresh.length)return;
