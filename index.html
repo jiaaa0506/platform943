@@ -1,5 +1,3 @@
-window.__SUPA_URL__="https://cyjmpkhwllrtxpfqdjvd.supabase.co";
-window.__SUPA_ANON__="sb_publishable_8-s7aS1eImA_-w6EWn_rYg_VcySeqS_";
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -1938,7 +1936,6 @@ $('btnTicketPng').onclick=()=>{
 };
 $('btnRestart').onclick=()=>{location.reload()};
 /* ================= LEADERBOARD ================= */
-const LB_SEEDS=[["雾岛的吟游者",8950],["站在9¾的守望者",8720],["回声收集者",8510],["壁炉边的猫",8340],["雾窗读字人",8190],["旋转楼梯的常客",7965],["深夜抄信人",7830],["瓶中旋律保管员",7650],["袍角吟唱者",7485],["9:43的列车员",7320],["图书馆的借书人",7188],["南巷裁缝",7055],["北塔写信人",6910],["回廊守画人",6777],["地窖熬药人",6622],["钟楼守时人",6480],["雾站列车员",6305],["旋转舞者",6158],["远行者陆遥",5990],["哼唱的过路人",5842],["壁画里的先生",5705],["猫头鹰的主人",5550],["雨棚下的老人",5398],["提着灯的人",5240],["旧车票收藏家",5085],["站台广播员",4930],["深夜食堂的歌手",4772],["迷路的诗人",4615],["抱着包的人",4470],["窗外的那个人",4318],["最后一位乘客",4160],["等钟的人",3995],["唱错音的勇者",3842],["练习生小满",3688],["雾里的小提琴",3520],["绘本里的旅人",3375],["深夜抄谱人",3208],["站台清洁员",3050],["卖花的女孩",2892],["旧书店店主",2745],["候车室的画家",2590],["说晚安的广播",2440],["初次上车的人",2295],["哼歌的路人",2140]];
 function escHtml(x){return String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function getPlayerName(){return (localStorage.getItem('p943name')||'').trim()||'无名旅人'}
 const SUPA_URL=(window.__SUPA_URL__||'').replace(/\/$/,'');
@@ -1989,28 +1986,26 @@ async function fetchLeaderboard(){
  }catch(e){console.warn('lb fetch failed',e)}
 }
 function buildLeaderboard(){
- let rows;
- if(LB_ONLINE&&LB_ONLINE.length){
-  const myScore=Math.max(S.best||0,(LB_MY&&LB_MY.score)||0);
-  rows=LB_ONLINE.map((r,i)=>({name:r.name,score:r.score,you:false,seed:i}));
-  const mine=rows.find(r=>r.you)||rows.find(r=>r.name===getPlayerName());
-  if(mine){mine.you=true;mine.score=Math.max(mine.score,myScore)}
-  else rows.push({name:getPlayerName(),score:myScore,you:true,seed:9999});
- }else{
-  rows=LB_SEEDS.map((q,i)=>({name:q[0],score:q[1],you:false,seed:i}));
-  rows.push({name:getPlayerName(),score:S.best||0,you:true,seed:9999});
- }
+ if(!onlineReady())return{rows:[],me:{name:getPlayerName(),score:0,rank:0,you:true},total:0};
+ if(!LB_ONLINE){return{rows:[],me:{name:getPlayerName(),score:(LB_MY&&LB_MY.score)||0,rank:(LB_MY&&LB_MY.rank)||0,you:true},total:LB_TOTAL||0,error:true}}
+ const myScore=Math.max(S.best||0,(LB_MY&&LB_MY.score)||0);
+ const rows=LB_ONLINE.map((r,i)=>({name:r.name,score:r.score,you:r.name===getPlayerName()&&(LB_MY&&LB_MY.rank===i+1),seed:i}));
+ const inTop=rows.some(r=>r.you);
+ const me=inTop?rows.find(r=>r.you):{name:getPlayerName(),score:myScore,you:true,seed:9999};
+ if(!inTop)rows.push(me);
+ me.score=Math.max(me.score,myScore);
+ if(LB_MY&&LB_MY.rank)me.rank=LB_MY.rank;
  rows.sort((a,b)=>b.score-a.score||a.seed-b.seed);
- rows.forEach((r,i)=>r.rank=i+1);
- const me=rows.find(r=>r.you);
- if(LB_ONLINE&&LB_MY&&LB_MY.rank)me.rank=LB_MY.rank;
- return rows;
+ rows.forEach((r,i)=>{if(r.you&&LB_MY&&LB_MY.rank)r.rank=LB_MY.rank;else r.rank=i+1});
+ return{rows,me,total:LB_TOTAL||rows.length};
 }
-function myRankInfo(){const rows=buildLeaderboard();const me=rows.find(r=>r.you);return{rows,me,total:LB_TOTAL||rows.length}}
+function myRankInfo(){return buildLeaderboard()}
 let lbFromTicket=false;
 function renderLeaderboard(){
- const {rows,me,total}=myRankInfo();
+ const {rows,me,total,error}=myRankInfo();
  const inp=$('lbName');if(inp)inp.value=getPlayerName();
+ if(error){$('lbMe').innerHTML='<div class="lbme">排行榜暂时无法连接，请检查网络后重试。</div>';$('lbList').innerHTML='';return}
+ if(!onlineReady()){$('lbMe').innerHTML='<div class="lbme">实时榜尚未配置：请在 index.html 顶部填写 Supabase URL 和 Publishable key。</div>';$('lbList').innerHTML='';return}
  const gap30=rows[29]?Math.max(0,rows[29].score-me.score):0;
  const prev=rows[me.rank-2];
  $('lbMe').innerHTML=me.score>0
