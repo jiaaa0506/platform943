@@ -1990,19 +1990,20 @@ async function submitOnlineScore(){
 async function fetchLeaderboard(){
  if(!onlineReady())return;
  try{
-  const rows=await apiFetch('/rest/v1/scores?select=player_id,name,best:score&order=best.desc&limit=100');
+  const rows=await apiFetch('/rest/v1/scores?select=player_id,name,best&order=best.desc&limit=100');
+  const scoreOf=r=>clampScore(r.best??r.score??r.best_alias??0);
   const seen=new Set();const list=[];
-  for(const r of rows){if(seen.has(r.player_id))continue;seen.add(r.player_id);list.push({name:r.name,score:r.score});if(list.length>=30)break}
+  for(const r of rows){if(seen.has(r.player_id))continue;seen.add(r.player_id);list.push({name:r.name||'无名旅人',score:scoreOf(r)});if(list.length>=30)break}
   const pid=getPlayerId(),meRow=rows.find(r=>r.player_id===pid);
-  LB_ONLINE=list;LB_TOTAL=seen.size;LB_MY=meRow?{score:meRow.score,rank:rows.filter(x=>x.score>meRow.score||(x.score===meRow.score&&x.name<meRow.name)).length+1}:null;
+  LB_ONLINE=list;LB_TOTAL=seen.size;LB_MY=meRow?{score:scoreOf(meRow),rank:rows.filter(x=>scoreOf(x)>scoreOf(meRow)||(scoreOf(x)===scoreOf(meRow)&&String(x.name||'')<String(meRow.name||''))).length+1}:null;
   if(document.getElementById('leaderboard').style.display==='flex')renderLeaderboard();
  }catch(e){console.warn('lb fetch failed',e)}
 }
 function buildLeaderboard(){
  if(!onlineReady())return{rows:[],me:{name:getPlayerName(),score:0,rank:0,you:true},total:0};
  if(!LB_ONLINE){return{rows:[],me:{name:getPlayerName(),score:(LB_MY&&LB_MY.score)||0,rank:(LB_MY&&LB_MY.rank)||0,you:true},total:LB_TOTAL||0,error:true}}
- const myScore=Math.max(S.best||0,(LB_MY&&LB_MY.score)||0);
- const rows=LB_ONLINE.map((r,i)=>({name:r.name,score:r.score,you:r.name===getPlayerName()&&(LB_MY&&LB_MY.rank===i+1),seed:i}));
+ const myScore=clampScore(Math.max(S.best||0,(LB_MY&&LB_MY.score)||0));
+ const rows=LB_ONLINE.map((r,i)=>({name:r.name||'无名旅人',score:clampScore(r.score),you:r.name===getPlayerName()&&(LB_MY&&LB_MY.rank===i+1),seed:i}));
  const inTop=rows.some(r=>r.you);
  const me=inTop?rows.find(r=>r.you):{name:getPlayerName(),score:myScore,you:true,seed:9999};
  if(!inTop)rows.push(me);
@@ -2019,14 +2020,15 @@ function renderLeaderboard(){
  const inp=$('lbName');if(inp)inp.value=getPlayerName();
  if(error){$('lbMe').innerHTML='<div class="lbme">排行榜暂时无法连接，请检查网络后重试。</div>';$('lbList').innerHTML='';return}
  if(!onlineReady()){$('lbMe').innerHTML='<div class="lbme">实时榜尚未配置：请在 index.html 顶部填写 Supabase URL 和 Publishable key。</div>';$('lbList').innerHTML='';return}
- const gap30=rows[29]?Math.max(0,rows[29].score-me.score):0;
+ const gap30=rows[29]?Math.max(0,clampScore(rows[29].score)-clampScore(me.score)):0;
  const prev=rows[me.rank-2];
- $('lbMe').innerHTML=me.score>0
-  ?`<div class="lbme">🏆 ${escHtml(me.name)} · 第 <b style="font-size:20px;color:#5c0d18">${me.rank}</b> 名 / ${total} 人<br>最佳共鸣 <b>${me.score}</b> 分${me.rank>30?` · 距第 30 名还差 <b>${gap30}</b> 分`:''}${prev?`<br>距上一名还差 <b>${Math.max(0,prev.score-me.score)}</b> 分`:' · 👑 你就是榜首！'}</div>`
+ const num=v=>Number.isFinite(Number(v))?clampScore(v):0;
+ $('lbMe').innerHTML=num(me.score)>0
+  ?`<div class="lbme">🏆 ${escHtml(me.name)} · 第 <b style="font-size:20px;color:#5c0d18">${num(me.rank)||'—'}</b> 名 / ${num(total)||'—'} 人<br>最佳共鸣 <b>${num(me.score)}</b> 分${num(me.rank)>30?` · 距第 30 名还差 <b>${gap30}</b> 分`:''}${prev?`<br>距上一名还差 <b>${Math.max(0,num(prev.score)-num(me.score))}</b> 分`:' · 👑 你就是榜首！'}</div>`
   :`<div class="lbme">尚未上榜——完成一次大合唱，<br>你的名字就会出现在前 30 名的追逐名单里。</div>`;
  const medal=['👑','🥈','🥉'];
- $('lbList').innerHTML=rows.slice(0,30).map(r=>`<div class="lbrow ${r.rank<=3?'top'+r.rank:''} ${r.you?'you':''}"><div class="rk">${medal[r.rank-1]||r.rank}</div><div class="nm">${escHtml(r.name)}<div class="tt">${r.rank===1?'榜首 · 声之站台主唱':(r.you?'你的最佳共鸣':'站台旅人')}</div></div><div class="sc">${r.score}</div></div>`).join('')
-  +(me.rank>30?`<div style="text-align:center;color:#8a6d1f;padding:6px">⋮</div><div class="lbrow you"><div class="rk">${me.rank}</div><div class="nm">${escHtml(me.name)}<div class="tt">你的最佳共鸣</div></div><div class="sc">${me.score}</div></div>`:'');
+ $('lbList').innerHTML=rows.slice(0,30).map(r=>`<div class="lbrow ${r.rank<=3?'top'+r.rank:''} ${r.you?'you':''}"><div class="rk">${medal[r.rank-1]||r.rank}</div><div class="nm">${escHtml(r.name)}<div class="tt">${r.rank===1?'榜首 · 声之站台主唱':(r.you?'你的最佳共鸣':'站台旅人')}</div></div><div class="sc">${num(r.score)}</div></div>`).join('')
+  +(num(me.rank)>30?`<div style="text-align:center;color:#8a6d1f;padding:6px">⋮</div><div class="lbrow you"><div class="rk">${num(me.rank)}</div><div class="nm">${escHtml(me.name)}<div class="tt">你的最佳共鸣</div></div><div class="sc">${num(me.score)}</div></div>`:'');
 }
 function openLeaderboard(fromTicket){
  lbFromTicket=!!fromTicket;
